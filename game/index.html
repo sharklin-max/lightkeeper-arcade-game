@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灯塔守夜 LIGHTKEEPER — 扫动光束，烧尽雾海</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #04060f;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #game {
+    width: min(100vw, calc(100vh * 1280 / 720));
+    height: min(100vh, calc(100vw * 720 / 1280));
+    display: block;
+    cursor: crosshair;
+    background: #060a1c;
+  }
+  #note {
+    position: fixed;
+    left: 12px;
+    bottom: 10px;
+    color: #5f7296;
+    font-size: 12px;
+    pointer-events: none;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<div id="note">灯塔守夜 LIGHTKEEPER · 鼠标瞄准 · 按住左键聚焦 · M 静音 · P 暂停</div>
+<script type="module">
+  import { boot } from './src/main.js';
+  import { stageShot } from './src/shots.js';
+
+  const canvas = document.getElementById('game');
+  const params = new URLSearchParams(window.location.search);
+  const shot = params.get('shot');
+  if (shot) {
+    // Screenshot mode: one deterministic frame, no loop, no audio.
+    const seed = parseInt(params.get('seed') || '1', 10) || 1;
+    stageShot(canvas, shot, seed);
+    document.getElementById('note').style.display = 'none';
+    document.title = 'LIGHTKEEPER shot:' + shot;
+  } else {
+    boot(canvas);
+  }
+</script>
+</body>
+</html>
