@@ -55,7 +55,7 @@ function text(ctx, str, x, y, size, color, align, weight, font) {
   ctx.fillText(str, x, y);
 }
 
-function drawSea(ctx, t, backdrop) {
+function drawSea(ctx, t, backdrop, weather) {
   // Night sky to deep sea gradient.
   const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
   g.addColorStop(0, '#060a1c');
@@ -75,15 +75,37 @@ function drawSea(ctx, t, backdrop) {
   }
   ctx.globalAlpha = 1;
 
-  // A low moon.
-  ctx.fillStyle = '#f4f1de';
+  // Aurora bands ripple across the sky while the aurora burns.
+  if (weather && weather.id === 'aurora') {
+    const bands = ['rgba(92,255,177,0.10)', 'rgba(127,231,255,0.08)', 'rgba(180,255,120,0.07)'];
+    for (let b = 0; b < 3; b++) {
+      const y0 = 60 + b * 55;
+      ctx.fillStyle = bands[b];
+      ctx.beginPath();
+      ctx.moveTo(0, y0 + 60);
+      for (let x = 0; x <= VIEW_W; x += 32) {
+        ctx.lineTo(x, y0 + Math.sin(x * 0.008 + t * 0.7 + b * 2) * 26);
+      }
+      ctx.lineTo(VIEW_W, y0 + 60);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // A low moon — blood red on a blood-moon wave.
+  const blood = weather && weather.id === 'bloodmoon';
+  ctx.fillStyle = blood ? '#ff5c4a' : '#f4f1de';
   ctx.beginPath();
   ctx.arc(1120, 84, 34, 0, 6.2832);
   ctx.fill();
-  ctx.fillStyle = '#060a1c';
+  ctx.fillStyle = blood ? '#7a1f1a' : '#060a1c';
   ctx.beginPath();
   ctx.arc(1132, 76, 30, 0, 6.2832);
   ctx.fill();
+  if (blood) {
+    ctx.fillStyle = 'rgba(255,60,60,0.05)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  }
 
   // Slow wave lines.
   ctx.strokeStyle = 'rgba(90,140,255,0.10)';
@@ -108,6 +130,37 @@ function drawSea(ctx, t, backdrop) {
     ctx.beginPath();
     ctx.ellipse(fx, f.y, f.rx, f.ry, 0, 0, 6.2832);
     ctx.fill();
+  }
+
+  // Fog weather: the sea drowns in extra banks, matching the shorter beam.
+  if (weather && weather.id === 'fog') {
+    for (let i = 0; i < 6; i++) {
+      const fx = ((i * 260 + t * 6) % (VIEW_W + 400)) - 200;
+      const fy = 140 + i * 90;
+      const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, 260);
+      fg.addColorStop(0, 'rgba(190,205,230,0.13)');
+      fg.addColorStop(1, 'rgba(190,205,230,0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 260, 70, 0, 0, 6.2832);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(160,180,220,0.05)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  }
+
+  // Rain weather: slanting streaks across the whole sea.
+  if (weather && weather.id === 'rain') {
+    ctx.strokeStyle = 'rgba(180,210,255,0.30)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < 70; i++) {
+      const x = ((i * 97 + t * 900) % (VIEW_W + 60)) - 30;
+      const y = ((i * 53 + t * 700) % VIEW_H);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 9, y + 24);
+    }
+    ctx.stroke();
   }
 }
 
@@ -268,6 +321,44 @@ function drawEnemy(ctx, e, reveal, t) {
     ctx.moveTo(e.x + e.radius, e.y - 4);
     ctx.lineTo(e.x + e.radius * 1.7, e.y - 12);
     ctx.stroke();
+  } else if (e.kind === 'jelly') {
+    // A drifting dome with trailing tentacles.
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.radius, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      const tx = e.x + i * e.radius * 0.45;
+      const sway = Math.sin(t * 3 + e.seed + i) * 6;
+      ctx.moveTo(tx, e.y + 2);
+      ctx.quadraticCurveTo(tx + sway, e.y + e.radius * 0.9, tx - sway * 0.5, e.y + e.radius * 1.5);
+    }
+    ctx.stroke();
+  } else if (e.kind === 'shark') {
+    // A mist shark: body along the line to the light, tail behind.
+    const ea0 = Math.atan2(LIGHT_Y - e.y, LIGHT_X - e.x);
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(ea0);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, e.radius * 1.3, e.radius * 0.62, 0, 0, 6.2832);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-e.radius * 1.1, 0);
+    ctx.lineTo(-e.radius * 1.9, -e.radius * 0.7);
+    ctx.lineTo(-e.radius * 1.9, e.radius * 0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-e.radius * 0.2, -e.radius * 0.5);
+    ctx.lineTo(e.radius * 0.2, -e.radius * 1.3);
+    ctx.lineTo(e.radius * 0.6, -e.radius * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   } else if (e.kind === 'ship') {
     // A little ghost hull.
     ctx.beginPath();
@@ -407,6 +498,10 @@ function drawHud(ctx, s) {
   if (s.shield) {
     text(ctx, '🛡', 24 + s.livesMax * 30 + 8, 42, 18, '#7fe7ff', 'left', 'bold');
   }
+  // Weather chip under the lives: what the sea is doing this wave.
+  if (s.weather) {
+    text(ctx, `天气 ${s.weather.name} · ${s.weather.desc}`, 24, 66, 13, s.weather.color || '#c9d6ee', 'left', 'bold');
+  }
 
   // Wave, top-right corner, big number. Hidden on the title screen.
   if (s.wave > 0) {
@@ -433,7 +528,8 @@ function drawHud(ctx, s) {
   // Bottom-right: combo + active powerups.
   if (s.combo > 1) {
     text(ctx, `连击 x${s.combo}`, VIEW_W - 24, VIEW_H - 52, 22, '#ffe45c', 'right', 'bold');
-    const cw = 120 * Math.min(1, s.comboTimer / TUNING.comboWindow);
+    const comboWindow = s.comboWindow || TUNING.comboWindow;
+    const cw = 120 * Math.min(1, s.comboTimer / comboWindow);
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
     ctx.fillRect(VIEW_W - 144, VIEW_H - 40, 120, 5);
     ctx.fillStyle = '#ffe45c';
@@ -462,16 +558,17 @@ function drawTitle(ctx, s, t) {
   drawBanner(ctx, '灯塔守夜', 'LIGHTKEEPER — 扫动光束，烧尽雾海', '#ffe9a8');
   text(ctx, '鼠标瞄准光束 · 按住左键聚焦（更烫、更窄、耗油）· A / D 或 ← → 转塔', VIEW_W / 2, 400, 17, '#e8eefc', 'center', 'bold');
   text(ctx, '敌人撞上灯塔会扣 1 点生命 · 波间用打捞点升级灯塔 · 每 5 波有 Boss', VIEW_W / 2, 428, 17, '#e8eefc', 'center', 'bold');
+  text(ctx, '雾海天气每波轮换：浓雾限视野 · 暴雨加速 · 血月双倍分 · 极光回油', VIEW_W / 2, 456, 16, '#7fe7ff', 'center', 'bold');
   const blink = 0.6 + 0.4 * Math.sin(t * 3);
   ctx.globalAlpha = blink;
-  text(ctx, '按 Enter 或点击开始守夜', VIEW_W / 2, 480, 22, '#ffd94a', 'center', 'bold');
+  text(ctx, '按 Enter 或点击开始守夜', VIEW_W / 2, 496, 22, '#ffd94a', 'center', 'bold');
   ctx.globalAlpha = 1;
-  text(ctx, '12 波次类型 / 24 强化道具 / 8 Boss / 30 成就 / 16 级升级', VIEW_W / 2, 530, 16, '#7fe7ff', 'center', 'bold');
+  text(ctx, '15 波次类型 / 10 敌人种类 / 24 强化道具 / 10 Boss / 37 成就 / 16 级升级 / 4 天气事件 / 3 连击里程碑', VIEW_W / 2, 540, 16, '#7fe7ff', 'center', 'bold');
   if (s.highScore > 0) {
     const lastBit = s.lastScore > 0 ? ` · 上局 ${s.lastScore} 分 · ${s.lastWave} 波` : '';
-    text(ctx, `最高分 ${s.highScore}${lastBit}`, VIEW_W / 2, 566, 15, '#9fb6dd', 'center', 'bold');
+    text(ctx, `最高分 ${s.highScore}${lastBit}`, VIEW_W / 2, 574, 15, '#9fb6dd', 'center', 'bold');
   }
-  text(ctx, 'M 静音 · P 暂停', VIEW_W / 2, 606, 13, '#5f7296', 'center', 'bold');
+  text(ctx, 'M 静音 · P 暂停', VIEW_W / 2, 610, 13, '#5f7296', 'center', 'bold');
 }
 
 function drawUpgrade(ctx, s) {
@@ -522,7 +619,7 @@ function drawUpgrade(ctx, s) {
 
   // Achievements unlocked so far, and a random powerup on sale.
   const unlocked = ACHIEVEMENTS.filter((a) => s.achievements.has(a.id));
-  text(ctx, `成就 ${unlocked.length}/30：${unlocked.slice(-5).map((a) => a.name).join(' · ') || '暂无'}`, VIEW_W / 2, 420, 15, '#9fb6dd', 'center', 'bold');
+  text(ctx, `成就 ${unlocked.length}/${ACHIEVEMENTS.length} · 天气 ${s.weatherCount || 0} 次：${unlocked.slice(-5).map((a) => a.name).join(' · ') || '暂无'}`, VIEW_W / 2, 420, 15, '#9fb6dd', 'center', 'bold');
   if (s.shopPowerup) {
     const p = POWERUP_BY_ID[s.shopPowerup];
     text(ctx, `今日特供：${p.name}（${p.desc}）—— 按 5 花 60 打捞点买下`, VIEW_W / 2, 452, 16, '#7fe7ff', 'center', 'bold');
@@ -546,7 +643,7 @@ function drawGameOver(ctx, s, t) {
     text(ctx, '★ 新纪录！★', VIEW_W / 2, 372, 22, '#ffd94a', 'center', 'bold');
     ctx.globalAlpha = 1;
   }
-  text(ctx, `守到第 ${s.wave} 波 · 击杀 ${s.kills} · 最高连击 x${s.bestCombo} · Boss ${s.bosses} · 成就 ${s.achievements.size}/30`, VIEW_W / 2, 420, 17, '#e8eefc', 'center', 'bold');
+  text(ctx, `守到第 ${s.wave} 波 · 击杀 ${s.kills} · 最高连击 x${s.bestCombo} · Boss ${s.bosses} · 成就 ${s.achievements.size}/${ACHIEVEMENTS.length} · 天气 ${s.weatherCount || 0} 次`, VIEW_W / 2, 420, 17, '#e8eefc', 'center', 'bold');
   text(ctx, `上局回放：${s.lastRunSummary}`, VIEW_W / 2, 452, 15, '#9fb6dd', 'center', 'bold');
   text(ctx, `最高分 ${s.highScore}`, VIEW_W / 2, 486, 16, '#ffd94a', 'center', 'bold');
   const blink = 0.6 + 0.4 * Math.sin(t * 3);
@@ -565,7 +662,7 @@ function drawPaused(ctx) {
 // ---- main entry ------------------------------------------------------------
 export function render(ctx, s, backdrop) {
   const t = s.t;
-  drawSea(ctx, t, backdrop);
+  drawSea(ctx, t, backdrop, s.weather);
   // Beam first (under the enemies), then the tower over it.
   if (s.state === 'playing' || s.state === 'upgrade' || s.state === 'gameover' || s.state === 'paused') {
     const angles = s.beamAngles || [s.beamAngle];

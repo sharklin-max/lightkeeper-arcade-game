@@ -32,6 +32,9 @@ export class World {
     this.boss = null;
     this.lure = null;
     this.stormTimer = 0;
+    this.weatherHpMul = 1;
+    this.weatherSpeedMul = 1;
+    this.beamRange = TUNING.beamRange;
   }
 
   reset() {
@@ -46,6 +49,16 @@ export class World {
     this.boss = null;
     this.lure = null;
     this.stormTimer = 0;
+    this.weatherHpMul = 1;
+    this.weatherSpeedMul = 1;
+    this.beamRange = TUNING.beamRange;
+  }
+
+  // The current weather event (or null) scales spawns: blood moon makes
+  // everything tougher, rain makes it faster. main.js calls this per wave.
+  setWeather(w) {
+    this.weatherHpMul = (w && w.hpMul) || 1;
+    this.weatherSpeedMul = (w && w.speedMul) || 1;
   }
 
   // ---- waves --------------------------------------------------------------
@@ -83,7 +96,7 @@ export class World {
     this.spawnTimer = 0.4;
     if (this.isBossWave(wave)) {
       const b = this.bossFor(wave);
-      const hp = Math.round(b.hp * (1 + (wave - 5) * 0.08));
+      const hp = Math.round(b.hp * (1 + (wave - 5) * 0.08) * this.weatherHpMul);
       const boss = this.makeEnemy('boss', LIGHT_X + range(this.rng, -500, 500), -80);
       boss.name = b.name;
       boss.maxHp = hp;
@@ -148,6 +161,7 @@ export class World {
       flash: 0,
       pattern: '',
       minions: '',
+      splitDone: false,
       spawnTimer: 0,
       zapTimer: 0,
       pullX: 0,
@@ -159,7 +173,13 @@ export class World {
     const kind = this.spawnQueue.shift();
     if (kind === undefined) return;
     const p = this.spawnPoint();
-    this.enemies.push(this.makeEnemy(kind, p.x, p.y));
+    const e = this.makeEnemy(kind, p.x, p.y);
+    // Blood-moon waves (and later waves) send tougher bodies.
+    if (this.weatherHpMul !== 1) {
+      e.hp = Math.round(e.hp * this.weatherHpMul);
+      e.maxHp = e.hp;
+    }
+    this.enemies.push(e);
     this.waveSpawned++;
   }
 
@@ -170,11 +190,12 @@ export class World {
   // ---- beam ---------------------------------------------------------------
   // Is point (x,y) inside the beam cone from the lighthouse at `angle`
   // with half-width `half`? Range-limited, so far enemies are safe.
+  // The beam's reach shrinks in fog: main.js sets world.beamRange per wave.
   inBeam(x, y, angle, half) {
     const dx = x - LIGHT_X;
     const dy = y - LIGHT_Y;
     const d = Math.hypot(dx, dy);
-    if (d > TUNING.beamRange + 40) return false;
+    if (d > this.beamRange + 40) return false;
     if (d < 30) return true; // anything on the rock itself is lit
     const a = Math.atan2(dy, dx);
     return Math.abs(angleDiff(angle, a)) <= half;
@@ -239,6 +260,7 @@ export class World {
       let speed = e.speed;
       if (e.slowed > 0) { e.slowed -= dt; speed *= 0.5; }
       if (opts.slowAll) speed *= 0.5;
+      speed *= this.weatherSpeedMul; // rain waves run faster
 
       // Where does this one want to go? The lighthouse, unless a lure
       // lamp is burning, or its behaviour says otherwise.
@@ -267,6 +289,20 @@ export class World {
           e.x += Math.cos(baseAngle) * speed * 0.5 * dt;
           e.y += Math.sin(baseAngle) * speed * 0.5 * dt;
         }
+      } else if (e.behavior === 'pulse') {
+        // Jellyfish drift in on a slow pulse: swell, then stall.
+        const pulse = 0.35 + 0.85 * Math.abs(Math.sin(e.t * 1.8 + e.seed));
+        const wob = Math.sin(e.t * 1.2 + e.seed) * 0.5;
+        const a = baseAngle + wob * 0.4;
+        e.x += Math.cos(a) * speed * pulse * dt;
+        e.y += Math.sin(a) * speed * pulse * dt;
+      } else if (e.behavior === 'dart') {
+        // Mist sharks hunt in bursts: a fast lunge, then a slow stalk.
+        const burst = Math.sin(e.t * 2.4 + e.seed) > 0 ? 1.7 : 0.45;
+        const wob = Math.sin(e.t * 4 + e.seed) * 0.35;
+        const a = baseAngle + wob;
+        e.x += Math.cos(a) * speed * burst * dt;
+        e.y += Math.sin(a) * speed * burst * dt;
       } else {
         e.x += Math.cos(baseAngle) * speed * dt;
         e.y += Math.sin(baseAngle) * speed * dt;
@@ -338,6 +374,27 @@ export class World {
     if (e.pattern === 'dark') {
       // The lightless monarch dims the beam range: main reads pullX.
       e.pullX = 0.75;
+    }
+    if (e.pattern === 'split' && !e.splitDone && e.hp < e.maxHp * 0.5) {
+      // The tide giant breaks apart at half health: a ring of minions.
+      e.splitDone = true;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU;
+        this.spawnMinion(e.minions || 'crab', e.x + Math.cos(a) * 90, e.y + Math.sin(a) * 90);
+      }
+      this.burst(e.x, e.y, e.glow, 24, 200);
+      this.addFloat(e.x, e.y - e.radius - 10, '潮汐巨人分裂了！', '#4dd0e1', 16);
+    }
+    if (e.pattern === 'blink' && e.zapTimer <= 0) {
+      // The mist whale vanishes and reappears nearer the rock.
+      e.zapTimer = 4;
+      this.burst(e.x, e.y, e.glow, 20, 180);
+      const a = this.rng() * TAU;
+      const d = range(this.rng, 260, 420);
+      e.x = LIGHT_X + Math.cos(a) * d;
+      e.y = LIGHT_Y + Math.sin(a) * d;
+      this.burst(e.x, e.y, e.glow, 20, 180);
+      this.addFloat(e.x, e.y - e.radius - 10, '雾海巨鲸闪现！', '#90a4ae', 16);
     }
   }
 

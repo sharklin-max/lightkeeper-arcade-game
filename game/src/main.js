@@ -5,8 +5,8 @@
 // collect the dead -> check the wave -> draw.
 
 import {
-  ACHIEVEMENTS, BOSSES, ENEMIES, LIGHT_X, LIGHT_Y, MEDAL_LABEL, POWERUPS,
-  TUNING, UPGRADES, VIEW_H, VIEW_W, medalFor,
+  ACHIEVEMENTS, BOSSES, COMBO_MILESTONES, ENEMIES, LIGHT_X, LIGHT_Y, MEDAL_LABEL, POWERUPS,
+  TUNING, UPGRADES, VIEW_H, VIEW_W, WEATHER_EVENTS, medalFor,
 } from './config.js';
 import { World } from './world.js';
 import { SoundBank } from './audio.js';
@@ -105,10 +105,18 @@ export class Game {
     this.reveal = false;
     this.shopPowerup = null;
     this.newBest = false;
-    this.stats = { kills: 0, combo: 0, wave: 0, score: 0, bosses: 0, cleanWave: 0, powerups: 0, upgrades: 0, salvage: 0, goldMedals: 0, focusKills: 0, wraithKills: 0, lastStand: 0 };
+    this.stats = { kills: 0, combo: 0, wave: 0, score: 0, bosses: 0, cleanWave: 0, powerups: 0, upgrades: 0, salvage: 0, goldMedals: 0, focusKills: 0, wraithKills: 0, lastStand: 0, bloodMoon: 0, fogWave: 0, rainWave: 0, auroraWave: 0, milestones: 0, jellyKills: 0 };
+    this.weather = null;
+    this.weatherCount = 0;
+    this.milestones = 0;
+    this.jellyKills = 0;
   }
 
   // ---- derived beam stats --------------------------------------------------
+  // The combo window stretches by a second under the aurora.
+  comboWindow() {
+    return TUNING.comboWindow + ((this.weather && this.weather.comboBonus) || 0);
+  }
   beamWidth() {
     let w = TUNING.beamBaseWidth * (1 + 0.18 * this.upgradeLevels['beam-width']);
     if (this.hasTimed('wide')) w *= 1.5;
@@ -147,6 +155,13 @@ export class Game {
 
   nextWave() {
     this.wave += 1;
+    // Fog-sea weather: from wave 2 on, a 45% chance the wave rolls an
+    // event. The world reads its hp/speed multipliers at spawn time.
+    this.weather = null;
+    if (this.wave >= 2 && Math.random() < 0.45) {
+      this.weather = WEATHER_EVENTS[Math.floor(Math.random() * WEATHER_EVENTS.length)];
+    }
+    this.world.setWeather(this.weather);
     const type = this.world.waveType(this.wave);
     this.waveName = type.name;
     this.world.startWave(this.wave);
@@ -154,14 +169,15 @@ export class Game {
     this.waveKills = 0;
     this.waveDamage = 0;
     this.waveBanner = 2.2;
+    const weatherBit = this.weather ? ` · 天气：${this.weather.name}（${this.weather.desc}）` : '';
     if (this.world.isBossWave(this.wave)) {
       const b = this.world.bossFor(this.wave);
       this.bossName = b.name;
-      this.waveSubtitle = `Boss：第 ${Math.floor(this.wave / 5)} 个 · ${b.name}`;
+      this.waveSubtitle = `Boss：第 ${Math.floor(this.wave / 5)} 个 · ${b.name}${weatherBit}`;
       this.bossWarning = 2.6;
       this.sounds.boss();
     } else {
-      this.waveSubtitle = `${type.mix.map(([k, n]) => `${ENEMIES[k].name} x${n}`).join(' · ')}`;
+      this.waveSubtitle = `${type.mix.map(([k, n]) => `${ENEMIES[k].name} x${n}`).join(' · ')}${weatherBit}`;
     }
     this.stats.wave = this.wave;
     this.checkAchievements();
@@ -177,6 +193,12 @@ export class Game {
     this.waveBonus = Math.round(TUNING.waveClearBonus * type.bonus * (medal === 'gold' ? 2 : medal === 'silver' ? 1.5 : 1));
     this.score += this.waveBonus;
     this.salvage += 20 + this.wave * 2;
+    // Surviving a weather wave counts toward its achievement.
+    if (this.weather) {
+      this.weatherCount += 1;
+      const key = { fog: 'fogWave', rain: 'rainWave', bloodmoon: 'bloodMoon', aurora: 'auroraWave' }[this.weather.id];
+      if (key) this.stats[key] = (this.stats[key] || 0) + 1;
+    }
     this.stats.goldMedals = this.goldMedals;
     this.stats.cleanWave = this.cleanWaves;
     this.sounds.waveClear();
@@ -233,20 +255,45 @@ export class Game {
     this.waveKills += 1;
     this.stats.kills = this.kills;
     // Combo: a kill within the window raises the multiplier.
+    const prevCombo = this.combo;
     if (this.comboTimer > 0) this.combo = Math.min(this.combo + 1, TUNING.comboMax);
     else this.combo = 1;
-    this.comboTimer = TUNING.comboWindow;
+    this.comboTimer = this.comboWindow();
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.stats.combo = this.bestCombo;
     if (byBeam && this.focused) this.focusKills += 1;
     if (e.kind === 'wraith') this.wraithKills += 1;
+    if (e.kind === 'jelly') {
+      this.jellyKills += 1;
+      this.stats.jellyKills = this.jellyKills;
+    }
     this.stats.focusKills = this.focusKills;
     this.stats.wraithKills = this.wraithKills;
 
+    // Combo milestones pay the moment the chain steps onto them.
+    for (const m of COMBO_MILESTONES) {
+      if (prevCombo < m.combo && this.combo === m.combo) {
+        this.milestones += 1;
+        this.stats.milestones = this.milestones;
+        if (m.reward === 'oil') {
+          this.oil = Math.min(this.oilMax, this.oil + m.amount);
+        } else if (m.reward === 'salvage') {
+          this.salvage += m.amount;
+          this.stats.salvage = this.salvage;
+        } else if (m.reward === 'powerup') {
+          this.world.dropPowerup(this.world.randomPowerupId(), LIGHT_X + 140, LIGHT_Y - 220);
+        }
+        this.world.addFloat(LIGHT_X, LIGHT_Y - 180, `${m.name}！${m.desc}`, '#ffd94a', 19);
+        this.sounds.powerup();
+      }
+    }
+
     let pts = e.score * this.combo;
+    if (this.weather && this.weather.scoreMul) pts = Math.round(pts * this.weather.scoreMul);
     if (this.hasTimed('score2')) pts *= 2;
     this.score += pts;
-    this.salvage += e.salvage * TUNING.killSalvage;
+    const salvageMul = (this.weather && this.weather.salvageMul) || 1;
+    this.salvage += Math.round(e.salvage * TUNING.killSalvage * salvageMul);
     this.stats.salvage = this.salvage;
     this.stats.score = this.score;
 
@@ -452,6 +499,11 @@ export class Game {
 
     this.aimBeam(dt, false);
 
+    // Fog shortens the beam's reach, in the picture and in the damage.
+    const rangeMul = (this.weather && this.weather.rangeMul) || 1;
+    this.beamRange = TUNING.beamRange * rangeMul;
+    this.world.beamRange = this.beamRange;
+
     // Beam damage.
     const focused = this.focused;
     const half = focused ? TUNING.beamFocusWidth : this.beamWidth();
@@ -531,7 +583,9 @@ export class Game {
       this.oil -= TUNING.oilDrain * dt;
       if (this.oil <= 0) this.oil = 0;
     } else {
-      this.oil = Math.min(this.oilMax, this.oil + TUNING.oilRegen * dt);
+      // The aurora doubles oil recovery while it burns.
+      const regen = TUNING.oilRegen * ((this.weather && this.weather.oilMul) || 1);
+      this.oil = Math.min(this.oilMax, this.oil + regen * dt);
     }
     this.focused = wantFocus && !idle;
 
@@ -608,6 +662,9 @@ export class Game {
       lastRunSummary: this.lastRunSummary,
       lastScore: this.lastScore,
       lastWave: this.lastWave,
+      weather: this.weather,
+      weatherCount: this.weatherCount,
+      comboWindow: this.comboWindow(),
       muted: this.muted,
     }, this.backdrop);
     ctx.restore();

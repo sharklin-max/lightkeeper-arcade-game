@@ -72,10 +72,18 @@ export const ENEMIES = {
     name: '幽灵小船', hp: 150, speed: 22, score: 300, radius: 26, color: '#b8d8ff',
     glow: '#5a8cff', behavior: 'straight', armored: true, salvage: 6,
   },
+  jelly: {
+    name: '幽灵水母', hp: 90, speed: 20, score: 180, radius: 22, color: '#b8f4ff',
+    glow: '#37c8ff', behavior: 'pulse', salvage: 3,
+  },
+  shark: {
+    name: '雾鲨', hp: 40, speed: 130, score: 200, radius: 16, color: '#8fa8c8',
+    glow: '#4a6a9a', behavior: 'dart', salvage: 3,
+  },
 };
 
-// ---- 12 wave types --------------------------------------------------------
-// Each wave picks a type by (wave - 1) % 12. `mix` is [kind, count] pairs;
+// ---- 15 wave types --------------------------------------------------------
+// Each wave picks a type by (wave - 1) % 15. `mix` is [kind, count] pairs;
 // `rate` is spawns per second; `bonus` is the wave-clear bonus multiplier.
 export const WAVE_TYPES = [
   { id: 'mist-tide', name: '雾潮', mix: [['wisp', 10], ['gull', 4]], rate: 1.6, bonus: 1.0 },
@@ -90,9 +98,12 @@ export const WAVE_TYPES = [
   { id: 'deep-current', name: '深流暗涌', mix: [['eel', 8], ['crab', 6], ['wraith', 6]], rate: 1.9, bonus: 1.4 },
   { id: 'salt-storm', name: '盐风暴', mix: [['gull', 10], ['ship', 2], ['sailor', 6], ['wisp', 8]], rate: 2.2, bonus: 1.4 },
   { id: 'black-night', name: '无光之夜', mix: [['wraith', 12], ['ship', 2], ['eel', 8], ['moth', 8]], rate: 2.4, bonus: 1.5 },
+  { id: 'jelly-drift', name: '水母漂流', mix: [['jelly', 8], ['wisp', 8], ['moth', 4]], rate: 1.4, bonus: 1.3 },
+  { id: 'shark-run', name: '雾鲨巡游', mix: [['shark', 10], ['eel', 6], ['gull', 4]], rate: 2.2, bonus: 1.4 },
+  { id: 'abyss-mix', name: '深渊汇聚', mix: [['jelly', 6], ['shark', 6], ['wraith', 6], ['ship', 1]], rate: 1.8, bonus: 1.5 },
 ];
 
-// ---- 8 bosses, one per boss wave (wave % 5 === 0), cycling -----------------
+// ---- 10 bosses, one per boss wave (wave % 5 === 0), cycling -----------------
 // Boss HP is tuned so a focused beam (~95 dps, before upgrades) can sink
 // one in about 10 seconds of steady aim: tanky, not a wall.
 export const BOSSES = [
@@ -104,6 +115,27 @@ export const BOSSES = [
   { id: 'moth-king', name: '灯蛾王', hp: 750, speed: 30, radius: 50, color: '#ffd9ec', glow: '#ff7fc0', score: 4600, pattern: 'orbit', minions: 'moth' },
   { id: 'maelstrom', name: '漩涡之心', hp: 1500, speed: 12, radius: 76, color: '#7fe7ff', glow: '#1f7ae0', score: 6000, pattern: 'pull', minions: 'crab' },
   { id: 'lightless', name: '无光君主', hp: 1800, speed: 15, radius: 72, color: '#ff5c7a', glow: '#a3122e', score: 7000, pattern: 'dark', minions: 'wraith' },
+  { id: 'tide-giant', name: '潮汐巨人', hp: 1100, speed: 14, radius: 60, color: '#4dd0e1', glow: '#00838f', score: 5200, pattern: 'split', minions: 'crab' },
+  { id: 'mist-whale', name: '雾海巨鲸', hp: 1600, speed: 17, radius: 80, color: '#90a4ae', glow: '#546e7a', score: 6500, pattern: 'blink', minions: 'gull' },
+];
+
+// ---- 4 fog-sea weather events ---------------------------------------------
+// From wave 2 on, each wave has a 45% chance to roll one. Every event has
+// a real gameplay cost and a real payoff, shown in the HUD and the banner.
+export const WEATHER_EVENTS = [
+  { id: 'fog', name: '浓雾', color: '#b8c8e8', scoreMul: 1.25, rangeMul: 0.7, desc: '光束射程 -30%，分数 +25%' },
+  { id: 'rain', name: '暴雨', color: '#7fb8ff', speedMul: 1.25, salvageMul: 1.5, desc: '敌人速度 +25%，打捞 +50%' },
+  { id: 'bloodmoon', name: '血月', color: '#ff6b5e', scoreMul: 2, hpMul: 1.3, desc: '分数翻倍，敌人生命 +30%' },
+  { id: 'aurora', name: '极光', color: '#5cffb1', oilMul: 2, comboBonus: 1, desc: '灯油回复翻倍，连击窗口 +1 秒' },
+];
+
+// ---- 3 combo milestones ---------------------------------------------------
+// Hitting x4 / x6 / x8 in one chain pays out at once: oil, salvage, then a
+// free powerup dropped at the rock. Each chain pays each step at most once.
+export const COMBO_MILESTONES = [
+  { combo: 4, name: '四连灯火', reward: 'oil', amount: 15, desc: '灯油 +15' },
+  { combo: 6, name: '六连潮涌', reward: 'salvage', amount: 30, desc: '打捞 +30' },
+  { combo: 8, name: '八连辉光', reward: 'powerup', amount: 0, desc: '掉落一个强化道具' },
 ];
 
 // ---- 24 powerups ----------------------------------------------------------
@@ -157,7 +189,7 @@ export const UPGRADES = [
   { id: 'oil-tank', track: '油箱', name: '大油箱', level: 4, cost: 150, desc: '灯油上限 +30' },
 ];
 
-// ---- 30 achievements ------------------------------------------------------
+// ---- 37 achievements ------------------------------------------------------
 // `check` is a key the loop tests; `goal` is the threshold. Unlocked ones
 // toast on screen and are listed on the upgrade screen and game over.
 export const ACHIEVEMENTS = [
@@ -191,6 +223,13 @@ export const ACHIEVEMENTS = [
   { id: 'focus-kill', name: '聚光一击', desc: '用聚焦光束击杀 20 个敌人', check: 'focusKills', goal: 20 },
   { id: 'wraith-hunt', name: '雾灵猎手', desc: '击杀 15 个雾灵', check: 'wraithKills', goal: 15 },
   { id: 'survivor', name: '黎明见证', desc: '只剩 1 点生命时守住一波', check: 'lastStand', goal: 1 },
+  { id: 'blood-moon', name: '血月守夜', desc: '守住一波血月', check: 'bloodMoon', goal: 1 },
+  { id: 'fog-clear', name: '雾中明灯', desc: '守住一波浓雾', check: 'fogWave', goal: 1 },
+  { id: 'rain-clear', name: '雨夜守夜', desc: '守住一波暴雨', check: 'rainWave', goal: 1 },
+  { id: 'aurora-clear', name: '极光之下', desc: '守住一波极光', check: 'auroraWave', goal: 1 },
+  { id: 'combo-milestone', name: '里程碑', desc: '触发一次连击里程碑奖励', check: 'milestones', goal: 1 },
+  { id: 'jelly-hunt', name: '水母猎手', desc: '击杀 10 个幽灵水母', check: 'jellyKills', goal: 10 },
+  { id: 'boss-10', name: '十王终结', desc: '击败 10 个 Boss', check: 'bosses', goal: 10 },
 ];
 
 // ---- medals ---------------------------------------------------------------
